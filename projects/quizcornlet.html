@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="QuizCornlet's WPF controllers, timed quiz states, JSON stores, validation, and window behavior.">
+  <title>QuizCornlet — Keav'n Lor</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="case-study-page">
+  <header>
+    <div class="wrap">
+      <nav>
+        <a class="brand" href="../index.html">Keav'n Lor</a>
+        <div class="links">
+          <a href="../index.html#projects">Projects</a>
+          <a href="https://github.com/Keavn-CSU/QuizCornlet">Source</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <a class="back-link" href="../index.html#projects">← All projects</a>
+
+    <article>
+      <header class="case-hero">
+        <h1>QuizCornlet</h1>
+        <p class="lead">A WPF Windows widget that loads local JSON cards and runs continuous or interval-timed quizzes.</p>
+      </header>
+          <section class="case-section" id="problem">
+            <span class="section-number">01</span>
+            <h2>What does QuizCornlet execute, and which modules did I implement?</h2>
+            <p><code>MainWindow.xaml</code> defines a borderless, topmost window that does not appear in the taskbar. <code>MainWindow.Render</code> sizes and anchors its bottom-right corner inside the current monitor’s work area. The launcher exposes indiviudal module states for transitions.</p>
+            <p>In <strong>Add Quiz Card</strong>, <code>QuizCardEditor</code> requires a prompt, at least two populated answer rows, distinct answer text, and one selected correct answer. <code>QuizCardStore.Save</code> serializes the result to <code>Cards/*.json</code>. <strong>Begin Quiz</strong> loads those files and presents each card. <strong>Background Quiz</strong> starts in <code>QuizPhase.Waiting</code>, collapses the window, expands it when the interval expires, and returns to waiting two seconds after an answer.</p>
+            <p>I implemented the modules in this repository: <code>MainWindow</code> and <code>WidgetController</code> for window state and navigation; <code>QuizController</code> for card order, deadlines, and transitions; <code>QuizCardEditor</code> and <code>QuizCardView</code> for input and display; <code>QuizCardStore</code> and <code>QuizSettingsStore</code> for JSON persistence; <code>WindowPlacement</code> for monitor work-area coordinates; and <code>WarmControls.xaml</code> for light, dark, and high-contrast resources.</p>
+          </section>
+
+          <section class="case-section" id="architecture">
+            <span class="section-number">02</span>
+            <h2>How do the window, quiz controller, views, and JSON stores coordinate?</h2>
+            <p>The project targets <code>net10.0-windows</code> with WPF enabled. <code>MainWindow</code> constructs <code>QuizController</code>, passes it <code>QuizCardView</code> through <code>IQuizDisplay</code>, subscribes to <code>PhaseChanged</code> and <code>TimedOut</code>, and forwards <code>QuizCardView.AnswerSelected</code> to <code>SubmitAnswer</code>. <code>WidgetController</code> stores five window phases, and hands reigns to <code>QuizController</code> one activated. <code>QuizController</code>  stores the independent <code>Idle</code>, <code>Waiting</code>, and <code>Card</code> phases for <code>Exhibition</code> and <code>Background</code> modes. <code>MainWindow.Render</code> reads both controllers to select panel visibility, collapse state, and window dimensions.</p>
+            <pre aria-label="QuizCornlet component architecture"><code>WPF shell / MainWindow
+  ├── WidgetController ── launcher · quiz · background · settings · editor
+  ├── QuizCardView ────── AnswerSelected(index)
+  │         ↑ IQuizDisplay       │
+  │         └──── QuizController ┘── idle · waiting · card
+  ├── QuizCardEditor ──── QuizCardStore ── Cards/*.json
+  ├── Settings UI ─────── QuizSettingsStore ── settings.json
+  └── Windows adapters ── theme registry · monitor work area</code></pre>
+            <p><code>QuizController</code> gives each displayed card one <code>CardState</code> containing <code>ShownAt</code> and a nullable <code>SelectedChoiceIndex</code>. Between two modes, <strong>Exhibition Quiz</strong> and <strong>Background Quiz</strong>, references states provided by <code>QuizController</code>. <strong>Background Quiz</strong> uses <code>DispatcherTimer</code> to timeout intervals of next card transitions.
+            <p><code>QuizCardStore.Load</code> accepts only cards with a nonblank prompt, two or more nonblank and distinct choices, and a zero-based correct index inside the choices array. It catches <code>JsonException</code>, <code>IOException</code>, and <code>UnauthorizedAccessException</code> per file so one rejected file does not discard the remaining deck. 
+            <code>GetPromptFileName</code> removes invalid filename characters, caps the name at 100 characters without splitting a UTF-16 surrogate pair, prefixes Windows device names, and <code>MoveToAvailableFileName</code> adds numbered suffixes rather than overwriting a card.</p>
+            <p>Cards and <code>settings.json</code> are stored under <code>AppContext.BaseDirectory</code>.</p>
+          </section>
+
+          <section class="case-section" id="verification">
+            <span class="section-number">03</span>
+            <h2>Which execution paths did I verify, and how did I eliminate duplicate answers?</h2>
+            <p>I verified the current tree with a clean project build:</p>
+            <pre aria-label="Build verification"><code>dotnet build .\src\QuizCornlet\QuizCornlet.csproj
+Build succeeded. 0 Warning(s), 0 Error(s).</code></pre>
+            <p>The execution path is <code>QuizCardEditor.OnSaveClicked</code> → <code>QuizCardStore.Save</code> → <code>QuizCardStore.Load</code> → <code>MainWindow.StartQuiz</code> → <code>QuizController.Start</code>. For an answer, <code>QuizCardView.OnAnswerClicked</code> raises <code>AnswerSelected(index)</code>, <code>QuizController.SubmitAnswer</code> calls <code>ShowFeedback</code>, and <code>OnTimerElapsed</code> advances after two seconds. An absent <code>Cards</code> directory produces an empty deck and “No quiz cards available.” A rejected JSON file is skipped inside the per-file load loop. An unanswered card invokes <code>TimedOut</code>; <code>MainWindow.OnQuizTimedOut</code> selects <code>WidgetPhase.Launcher</code> and sets the window to collapsed.</p>
+            <h3>Diagnosed edge case: ambiguous duplicate answers</h3>
+            <p>Before commit <a href="https://github.com/Keavn-CSU/QuizCornlet/commit/55cf648715d6489ef3be51c9d1d67e9706fcaf5c4400a5c50ae817c2d8bd8860"><code>55cf648</code></a>, <code>OnSaveClicked</code> checked blank choices and the selected correct index but did not compare choice text. Entering <code>Jupiter</code> and <code>&nbsp;Jupiter&nbsp;</code> produced two stored <code>Jupiter</code> values because the editor trims each row before constructing <code>QuizCard</code>.</p>
+            <p>The commit added <code>QuizCard.FindDuplicateChoiceIndex</code>, which inserts each trimmed value into a <code>HashSet&lt;string&gt;</code> using <code>StringComparer.Ordinal</code> and returns the first repeated index. <code>QuizCardEditor</code> now reports “Answer N repeats an earlier choice” and focuses that row. <code>QuizCardStore.Load</code> calls the same method, so duplicate choices in hand-edited JSON are rejected as well.</p>
+          </section>
+
+          <section class="case-section" id="evidence">
+            <span class="section-number">04</span>
+            <h2>Scopes to improve</h2>
+            <p> Scability of the project can be exposed to multi deck functionality, to assign additional classes, or timed test conditions. Development would involve classifying cards into decks, managing deck selection, and updating the UI to reflect deck-specific content and progress. Additionally, timed conditions can be maniplated through configurable timers and user settings in addition to timed intervals which guides the <strong>Background Quiz</strong> module.</p>
+            
+            <p>
+              Excution and performance can also be extended by reducing memory loads of the entire deck of cards, and instead process cards in batches or on-demand. Modes can also seperate by parsing components of jsons to assign cards references before loading the entire card to reduce memory usage.
+            </p>
+
+
+      <p class="case-end"><a href="https://github.com/Keavn-CSU/QuizCornlet">View source →</a><a href="../index.html#projects">All projects →</a></p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">© 2026 Keav'n Lor</div>
+  </footer>
+</body>
+</html>
