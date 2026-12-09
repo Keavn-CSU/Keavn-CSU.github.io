@@ -26,20 +26,21 @@
     <article>
       <header class="case-hero">
         <h1>QuizCornlet</h1>
-        <p class="lead">A WPF Windows widget that loads local JSON cards and runs continuous or interval-timed quizzes.</p>
+        <p class="lead">A WPF widget that keeps a local quiz deck at the desktop edge and schedules prompts in continuous or background sessions. Application aims to aid in studying through instantanous and interval-based questions.</p>
       </header>
-          <section class="case-section" id="problem">
-            <span class="section-number">01</span>
-            <h2>What does QuizCornlet execute, and which modules did I implement?</h2>
-            <p><code>MainWindow.xaml</code> defines a borderless, topmost window that does not appear in the taskbar. <code>MainWindow.Render</code> sizes and anchors its bottom-right corner inside the current monitor’s work area. The launcher exposes indiviudal module states for transitions.</p>
-            <p>In <strong>Add Quiz Card</strong>, <code>QuizCardEditor</code> requires a prompt, at least two populated answer rows, distinct answer text, and one selected correct answer. <code>QuizCardStore.Save</code> serializes the result to <code>Cards/*.json</code>. <strong>Begin Quiz</strong> loads those files and presents each card. <strong>Background Quiz</strong> starts in <code>QuizPhase.Waiting</code>, collapses the window, expands it when the interval expires, and returns to waiting two seconds after an answer.</p>
-            <p>I implemented the modules in this repository: <code>MainWindow</code> and <code>WidgetController</code> for window state and navigation; <code>QuizController</code> for card order, deadlines, and transitions; <code>QuizCardEditor</code> and <code>QuizCardView</code> for input and display; <code>QuizCardStore</code> and <code>QuizSettingsStore</code> for JSON persistence; <code>WindowPlacement</code> for monitor work-area coordinates; and <code>WarmControls.xaml</code> for light, dark, and high-contrast resources.</p>
-          </section>
 
-          <section class="case-section" id="architecture">
+      <section class="case-section" id="problem">
+            <span class="section-number">01</span>
+            <h2>What did I build, and which implementation problems did I own?</h2>
+            <p><code>MainWindow.xaml</code> defines a borderless, topmost window that stays out of the taskbar. Its launcher starts an exhibition quiz, starts a background quiz, opens settings, or opens the card editor. <code>MainWindow.Render</code> maps the selected action and quiz phase to the visible panel, window dimensions, and collapsed state, then keeps the widget’s bottom-right anchor inside the current monitor’s work area.</p>
+            <p>In <strong>Add Quiz Card</strong>, <code>QuizCardEditor</code> requires a prompt, at least two populated answer rows, distinct answer text, and one selected correct answer. <code>QuizCardStore.Save</code> serializes the result to <code>Cards/*.json</code>. <strong>Begin Quiz</strong> loads those files and presents each card. <strong>Background Quiz</strong> starts in <code>QuizPhase.Waiting</code>, collapses the window, expands it when the interval expires, and returns to waiting two seconds after an answer.</p>
+            <p>This is a solo project used for a hackathon entry and the repository is developed solely by me. The implementation centered on three problems: coordinating window navigation with timed quiz state, accepting user-authored card files without allowing one invalid file to break the deck, and keeping a frameless widget visible while it moves and resizes across monitor work areas. Those responsibilities are split across <code>WidgetController</code>, <code>QuizController</code>, the card and settings stores, and <code>WindowPlacement</code>; <code>MainWindow</code> composes them.</p>
+      </section>
+
+      <section class="case-section" id="architecture">
             <span class="section-number">02</span>
             <h2>How do the window, quiz controller, views, and JSON stores coordinate?</h2>
-            <p>The project targets <code>net10.0-windows</code> with WPF enabled. <code>MainWindow</code> constructs <code>QuizController</code>, passes it <code>QuizCardView</code> through <code>IQuizDisplay</code>, subscribes to <code>PhaseChanged</code> and <code>TimedOut</code>, and forwards <code>QuizCardView.AnswerSelected</code> to <code>SubmitAnswer</code>. <code>WidgetController</code> stores five window phases, and hands reigns to <code>QuizController</code> one activated. <code>QuizController</code>  stores the independent <code>Idle</code>, <code>Waiting</code>, and <code>Card</code> phases for <code>Exhibition</code> and <code>Background</code> modes. <code>MainWindow.Render</code> reads both controllers to select panel visibility, collapse state, and window dimensions.</p>
+            <p>The project targets <code>net10.0-windows</code> with WPF enabled. <code>MainWindow</code> constructs <code>QuizController</code>, passes it <code>QuizCardView</code> through <code>IQuizDisplay</code>, subscribes to <code>PhaseChanged</code> and <code>TimedOut</code>, and forwards <code>QuizCardView.AnswerSelected</code> to <code>SubmitAnswer</code>. <code>WidgetController</code> stores the current window phase; <code>QuizController</code> independently stores the quiz mode and the <code>Idle</code>, <code>Waiting</code>, or <code>Card</code> phase. <code>MainWindow.Render</code> reads both controllers to set panel visibility, collapse state, and window dimensions.</p>
             <pre aria-label="QuizCornlet component architecture"><code>WPF shell / MainWindow
   ├── WidgetController ── launcher · quiz · background · settings · editor
   ├── QuizCardView ────── AnswerSelected(index)
@@ -48,33 +49,40 @@
   ├── QuizCardEditor ──── QuizCardStore ── Cards/*.json
   ├── Settings UI ─────── QuizSettingsStore ── settings.json
   └── Windows adapters ── theme registry · monitor work area</code></pre>
-            <p><code>QuizController</code> gives each displayed card one <code>CardState</code> containing <code>ShownAt</code> and a nullable <code>SelectedChoiceIndex</code>. Between two modes, <strong>Exhibition Quiz</strong> and <strong>Background Quiz</strong>, references states provided by <code>QuizController</code>. <strong>Background Quiz</strong> uses <code>DispatcherTimer</code> to timeout intervals of next card transitions.
-            <p><code>QuizCardStore.Load</code> accepts only cards with a nonblank prompt, two or more nonblank and distinct choices, and a zero-based correct index inside the choices array. It catches <code>JsonException</code>, <code>IOException</code>, and <code>UnauthorizedAccessException</code> per file so one rejected file does not discard the remaining deck. 
-            <code>GetPromptFileName</code> removes invalid filename characters, caps the name at 100 characters without splitting a UTF-16 surrogate pair, prefixes Windows device names, and <code>MoveToAvailableFileName</code> adds numbered suffixes rather than overwriting a card.</p>
+            <h3>Architecture summary</h3>
+            <ul>
+              <li><code>MainWindow</code> composes the views, controllers, stores, system palette, and window-placement behavior.</li>
+              <li><code>WidgetController</code> tracks navigation and collapse state; <code>QuizController</code> tracks card sequencing, answer state, and timed transitions.</li>
+              <li><code>IQuizDisplay</code> limits controller-to-view calls to status, card, and feedback rendering. Answers return through the <code>AnswerSelected</code> event.</li>
+              <li><code>QuizCardStore</code> and <code>QuizSettingsStore</code> persist JSON under <code>AppContext.BaseDirectory</code>; no database or remote service participates in the execution path.</li>
+              <li><code>MainWindow.Render</code> maps controller state to the visible panel, window dimensions, and collapsed or expanded presentation.</li>
+            </ul>
+            <p><code>QuizController</code> assigns each displayed card a <code>CardState</code> containing <code>ShownAt</code> and a nullable <code>SelectedChoiceIndex</code>. A <code>DispatcherTimer</code> schedules the background wait, answer deadline, and two-second feedback interval. <code>Stopwatch.GetElapsedTime</code> checks the deadline again when <code>SubmitAnswer</code> receives a choice.</p>
+            <p><code>QuizCardStore.Load</code> accepts only cards with a nonblank prompt, two or more nonblank and distinct choices, and a zero-based correct index inside the choices array. It catches <code>JsonException</code>, <code>IOException</code>, and <code>UnauthorizedAccessException</code> per file so one rejected file does not discard the remaining deck. <code>GetPromptFileName</code> removes invalid filename characters, caps the name at 100 characters without splitting a UTF-16 surrogate pair, prefixes Windows device names, and <code>MoveToAvailableFileName</code> adds numbered suffixes rather than overwriting a card.</p>
             <p>Cards and <code>settings.json</code> are stored under <code>AppContext.BaseDirectory</code>.</p>
-          </section>
+      </section>
 
-          <section class="case-section" id="verification">
+      <section class="case-section" id="verification">
             <span class="section-number">03</span>
-            <h2>Which execution paths did I verify, and how did I eliminate duplicate answers?</h2>
-            <p>I verified the current tree with a clean project build:</p>
+            <h2>What evidence exists, and how did I fix duplicate answers?</h2>
+            <p>The current evidence begins with a reproducible compilation check:</p>
             <pre aria-label="Build verification"><code>dotnet build .\src\QuizCornlet\QuizCornlet.csproj
 Build succeeded. 0 Warning(s), 0 Error(s).</code></pre>
-            <p>The execution path is <code>QuizCardEditor.OnSaveClicked</code> → <code>QuizCardStore.Save</code> → <code>QuizCardStore.Load</code> → <code>MainWindow.StartQuiz</code> → <code>QuizController.Start</code>. For an answer, <code>QuizCardView.OnAnswerClicked</code> raises <code>AnswerSelected(index)</code>, <code>QuizController.SubmitAnswer</code> calls <code>ShowFeedback</code>, and <code>OnTimerElapsed</code> advances after two seconds. An absent <code>Cards</code> directory produces an empty deck and “No quiz cards available.” A rejected JSON file is skipped inside the per-file load loop. An unanswered card invokes <code>TimedOut</code>; <code>MainWindow.OnQuizTimedOut</code> selects <code>WidgetPhase.Launcher</code> and sets the window to collapsed.</p>
-            <h3>Diagnosed edge case: ambiguous duplicate answers</h3>
+            <p>This proves that the source and XAML compile together; it does not prove the timed interactions. The repository does not yet include an automated test project or an interaction recording. The source-level trace is <code>QuizCardEditor.OnSaveClicked</code> → <code>QuizCardStore.Save</code> → <code>QuizCardStore.Load</code> → <code>MainWindow.StartQuiz</code> → <code>QuizController.Start</code>. For an answer, <code>QuizCardView.OnAnswerClicked</code> raises <code>AnswerSelected(index)</code>, <code>QuizController.SubmitAnswer</code> calls <code>ShowFeedback</code>, and <code>OnTimerElapsed</code> advances after two seconds.</p>
+            <p>The failure branches are also represented in code: an absent <code>Cards</code> directory produces an empty deck and “No quiz cards available”; an invalid JSON file is skipped inside the per-file load loop; and an unanswered card raises <code>TimedOut</code>, after which <code>MainWindow.OnQuizTimedOut</code> returns to a collapsed launcher.</p>
+            <h3>Bug fixed: duplicate choices after trimming</h3>
             <p>Before commit <a href="https://github.com/Keavn-CSU/QuizCornlet/commit/55cf648715d6489ef3be51c9d1d67e9706fcaf5c4400a5c50ae817c2d8bd8860"><code>55cf648</code></a>, <code>OnSaveClicked</code> checked blank choices and the selected correct index but did not compare choice text. Entering <code>Jupiter</code> and <code>&nbsp;Jupiter&nbsp;</code> produced two stored <code>Jupiter</code> values because the editor trims each row before constructing <code>QuizCard</code>.</p>
-            <p>The commit added <code>QuizCard.FindDuplicateChoiceIndex</code>, which inserts each trimmed value into a <code>HashSet&lt;string&gt;</code> using <code>StringComparer.Ordinal</code> and returns the first repeated index. <code>QuizCardEditor</code> now reports “Answer N repeats an earlier choice” and focuses that row. <code>QuizCardStore.Load</code> calls the same method, so duplicate choices in hand-edited JSON are rejected as well.</p>
-          </section>
+            <p>The commit added <code>QuizCard.FindDuplicateChoiceIndex</code>, which inserts each trimmed value into a <code>HashSet&lt;string&gt;</code> using <code>StringComparer.Ordinal</code> and returns the first repeated index. <code>QuizCardEditor</code> now reports “Answer N repeats an earlier choice” and focuses that row. <code>QuizCardStore.Load</code> calls the same method, so hand-edited JSON cannot bypass the editor rule. The shared method prevents the two input paths from applying different validation, but an automated regression test is still needed.</p>
+      </section>
 
-          <section class="case-section" id="evidence">
+      <section class="case-section" id="evidence">
             <span class="section-number">04</span>
             <h2>Scopes to improve</h2>
-            <p> Scability of the project can be exposed to multi deck functionality, to assign additional classes, or timed test conditions. Development would involve classifying cards into decks, managing deck selection, and updating the UI to reflect deck-specific content and progress. Additionally, timed conditions can be maniplated through configurable timers and user settings in addition to timed intervals which guides the <strong>Background Quiz</strong> module.</p>
-            
-            <p>
-              Excution and performance can also be extended by reducing memory loads of the entire deck of cards, and instead process cards in batches or on-demand. Modes can also seperate by parsing components of jsons to assign cards references before loading the entire card to reduce memory usage.
-            </p>
-
+            <h3>1. Stress testing</h3>
+            <p> Scenarios must be tested includes bulk loads of jsons files during load to see performanace and responsives of transisiton states and answering interactions. First iteration of development uses a cycle of 4 ticks per second to update the timer for swapping cards. However, this design was entirely unnecessary to the proposed goal of interval-based questioning. Considering the passivity of the application, 1 tick per second is adequate and development would need to improve in aspects of low demand and intensiveness for consuming resources.</p>
+            <h3>2. Keep a user’s cards when the application is rebuilt or updated</h3>
+            <p>Storing cards beside the executable kept the first version self-contained and made the JSON files easy to inspect. It also ties the user’s work to a disposable build folder: cleaning the project or replacing the application can remove the deck. I would keep the human-readable JSON format but store the working copy in the user’s application-data folder, then provide explicit import and export. The design goal is not a different path; it is that questions a user wrote remain theirs across builds and can be backed up or moved.</p>
+      </section>
 
       <p class="case-end"><a href="https://github.com/Keavn-CSU/QuizCornlet">View source →</a><a href="../index.html#projects">All projects →</a></p>
     </article>
